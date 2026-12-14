@@ -549,7 +549,24 @@ class ReschoolApi {
     try {
       const stored = localStorage.getItem("reschool_item_requests");
       if (stored) {
-        return JSON.parse(stored);
+        const requests = JSON.parse(stored);
+        // Older requests were saved without a code. Give them one stable code
+        // instead of showing the hard-coded SGK-01 placeholder in the UI.
+        let changed = false;
+        for (const request of requests) {
+          if (!request.transit_code && request.status !== "REJECTED") {
+            request.transit_code = this.generateTransitCode(request.item_category);
+            changed = true;
+          }
+        }
+        if (changed) {
+          try {
+            localStorage.setItem("reschool_item_requests", JSON.stringify(requests));
+          } catch (error) {
+            console.warn("Không thể lưu mã cho yêu cầu cũ:", error);
+          }
+        }
+        return requests;
       }
     } catch (e) {}
     const initData = this.getInitialRequests();
@@ -559,6 +576,13 @@ class ReschoolApi {
     return initData;
   }
 
+  generateTransitCode(category) {
+    const prefix = { TEXTBOOK: "SGK", UNIFORM: "DP", STATIONERY: "DD" }[category] || "LC";
+    const uniquePart = globalThis.crypto?.randomUUID?.().slice(0, 8).toUpperCase()
+      || `${Date.now().toString(36).toUpperCase()}${Math.floor(Math.random() * 10000)}`;
+    return `${prefix}-${uniquePart}`;
+  }
+
   async createItemRequest(requestData) {
     const requests = this.getItemRequests();
     const newReq = {
@@ -566,13 +590,16 @@ class ReschoolApi {
       status: "PENDING",
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
-      ...requestData
+      ...requestData,
+      transit_code: this.generateTransitCode(requestData.item_category)
     };
 
     requests.unshift(newReq);
     try {
       localStorage.setItem("reschool_item_requests", JSON.stringify(requests));
-    } catch (e) {}
+    } catch (error) {
+      throw new Error("Không thể lưu yêu cầu và mã luân chuyển trên thiết bị này.", { cause: error });
+    }
 
     // Gửi thông báo cho người cho đồ
     this.createNotification(
@@ -594,7 +621,7 @@ class ReschoolApi {
     req.updated_at = new Date().toISOString();
 
     if (newStatus === "ACCEPTED") {
-      req.transit_code = customCode || req.transit_code || `SGK-${Math.floor(10 + Math.random() * 90)}`;
+      req.transit_code = customCode || req.transit_code || this.generateTransitCode(req.item_category);
       if (req.item_id) {
         this.updateItemStatus(req.item_id, "IN_TRANSIT");
       }

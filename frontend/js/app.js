@@ -711,7 +711,7 @@ class ReschoolApp {
                     <svg class="icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                     <span>Đã chấp nhận</span>
                   </span>
-                  <span class="request-transit-code-pill">Mã luân chuyển: <strong>${req.transit_code || 'SGK-01'}</strong></span>
+                  ${req.transit_code ? `<span class="request-transit-code-pill">Mã luân chuyển: <strong>${req.transit_code}</strong></span>` : ''}
                   <button type="button" class="btn btn-sm btn-outline btn-view-request-ticket" data-req-id="${req.id}">
                     Xem phiếu Trạm
                   </button>
@@ -733,7 +733,7 @@ class ReschoolApp {
             btn.disabled = true;
             btn.textContent = "Đang duyệt...";
             await api.updateRequestStatus(reqId, "ACCEPTED");
-            this.showToast("Đã chấp nhận yêu cầu! Đã cấp Mã luân chuyển qua Thư viện trường.");
+            this.showToast("Đã chấp nhận yêu cầu! Mã luân chuyển của bạn nhận đã có hiệu lực.");
             await this.loadData();
           };
         });
@@ -762,7 +762,7 @@ class ReschoolApp {
                 title: req.item_title,
                 transit_station: req.transit_station
               };
-              openTransitTicketModal(item, req.transit_code || "SGK-01", "GIVER");
+              openTransitTicketModal(item, req.transit_code, "GIVER");
             }
           };
         });
@@ -811,12 +811,18 @@ class ReschoolApp {
                     <span>Đang chờ duyệt</span>
                   </span>
                   <span style="font-size: 0.76rem; color: #64748B; text-align: right;">Đang đợi bạn ${req.giver_name} xác nhận</span>
+                  ${req.transit_code ? `
+                    <span class="request-transit-code-pill">Mã của bạn: <strong>${req.transit_code}</strong></span>
+                    <button type="button" class="btn btn-sm btn-outline btn-view-my-sent-ticket" data-sent-id="${req.id}">
+                      Xem lại mã
+                    </button>
+                  ` : ''}
                 ` : isAccepted ? `
                   <span class="badge-status-accepted">
                     <svg class="icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                     <span>Đã được chấp nhận</span>
                   </span>
-                  <span class="request-transit-code-pill">Mã nhận: <strong>${req.transit_code || 'SGK-01'}</strong></span>
+                  ${req.transit_code ? `<span class="request-transit-code-pill">Mã nhận: <strong>${req.transit_code}</strong></span>` : ''}
                   <button type="button" class="btn btn-sm btn-primary btn-view-my-sent-ticket" data-sent-id="${req.id}">
                     Xem phiếu nhận đồ
                   </button>
@@ -837,7 +843,7 @@ class ReschoolApp {
                 title: req.item_title,
                 transit_station: req.transit_station
               };
-              openTransitTicketModal(item, req.transit_code || "SGK-01", "RECEIVER");
+              openTransitTicketModal(item, req.transit_code, "RECEIVER", req.status);
             }
           };
         });

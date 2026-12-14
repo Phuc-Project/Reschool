@@ -299,17 +299,17 @@ export function openItemDetailModal(item, modalElement, onDataChange) {
                 ` : myExistingRequest && myExistingRequest.status === 'PENDING' ? `
                   <button type="button" id="btn-goto-my-requests" class="btn btn-block btn-warning-soft">
                     <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                    <span>🕒 Đang chờ bạn ${item.contact?.author_name || 'cho đồ'} duyệt yêu cầu (Xem)</span>
+                    <span>🕒 Đang chờ duyệt · ${myExistingRequest.transit_code ? `Xem mã ${myExistingRequest.transit_code}` : 'Xem yêu cầu'}</span>
                   </button>
                 ` : myExistingRequest && myExistingRequest.status === 'ACCEPTED' ? `
                   <button type="button" id="btn-view-accepted-ticket" class="btn btn-block btn-success">
                     <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
-                    <span>✔️ Yêu cầu đã được duyệt! Xem Mã [${myExistingRequest.transit_code || 'SGK-01'}]</span>
+                    <span>✔️ Yêu cầu đã được duyệt! Xem Mã [${myExistingRequest.transit_code || 'đang cập nhật'}]</span>
                   </button>
                 ` : item.status === 'IN_TRANSIT' ? `
                   <button type="button" id="btn-view-transit-code" class="btn btn-block btn-warning-soft">
                     <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                    <span>Đang luân chuyển qua Trạm • Bấm xem ${item.transit_code || 'Mã SGK-01'}</span>
+                    <span>Đang luân chuyển qua Trạm • ${item.transit_code ? `Bấm xem ${item.transit_code}` : 'Mã chưa được cập nhật'}</span>
                   </button>
                 ` : `
                   <button type="button" id="btn-open-request-confirm" class="btn btn-block btn-primary btn-transit-register">
@@ -348,7 +348,11 @@ export function openItemDetailModal(item, modalElement, onDataChange) {
   if (gotoRequestsBtn) {
     gotoRequestsBtn.addEventListener("click", () => {
       closeModal();
-      if (window.reschoolApp) window.reschoolApp.switchTab("requests");
+      if (myExistingRequest?.transit_code) {
+        openTransitTicketModal(item, myExistingRequest.transit_code, "RECEIVER", "PENDING");
+      } else if (window.reschoolApp) {
+        window.reschoolApp.switchTab("requests");
+      }
     });
   }
 
@@ -357,7 +361,7 @@ export function openItemDetailModal(item, modalElement, onDataChange) {
   if (viewAcceptedTicketBtn) {
     viewAcceptedTicketBtn.addEventListener("click", () => {
       closeModal();
-      openTransitTicketModal(item, myExistingRequest.transit_code || "SGK-01", "RECEIVER");
+      openTransitTicketModal(item, myExistingRequest.transit_code, "RECEIVER");
     });
   }
 
@@ -415,7 +419,7 @@ export function openItemDetailModal(item, modalElement, onDataChange) {
           }
 
           try {
-            await api.createItemRequest({
+            const request = await api.createItemRequest({
               item_id: item.id,
               item_title: item.title,
               item_image: (item.images && item.images[0]) || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600',
@@ -439,10 +443,13 @@ export function openItemDetailModal(item, modalElement, onDataChange) {
             if (window.reschoolApp) {
               window.reschoolApp.showToast(`Đã gửi yêu cầu tới bạn ${item.contact?.author_name || 'cho đồ'}!`);
               window.reschoolApp.switchTab("requests");
+              document.querySelector('[data-requests-subtab="sent"]')?.click();
               await window.reschoolApp.loadData();
             }
+            openTransitTicketModal(item, request.transit_code, "RECEIVER", "PENDING");
           } catch (err) {
             console.error("Lỗi gửi yêu cầu:", err);
+            window.reschoolApp?.showToast(err.message || "Không thể gửi yêu cầu. Vui lòng thử lại.");
           } finally {
             if (submitBtn) {
               submitBtn.disabled = false;
@@ -459,7 +466,7 @@ export function openItemDetailModal(item, modalElement, onDataChange) {
   if (viewCodeBtn) {
     viewCodeBtn.addEventListener("click", () => {
       closeModal();
-      openTransitTicketModal(item, item.transit_code || "Mã SGK-01", isGive ? "RECEIVER" : "GIVER");
+      openTransitTicketModal(item, item.transit_code, isGive ? "RECEIVER" : "GIVER");
     });
   }
 
@@ -490,12 +497,14 @@ export function openItemDetailModal(item, modalElement, onDataChange) {
 }
 
 // Hàm mở Modal Phiếu Luân Chuyển Học Đường
-export function openTransitTicketModal(item, code, role = "RECEIVER") {
+export function openTransitTicketModal(item, code, role = "RECEIVER", status = "ACCEPTED") {
   const modal = document.getElementById("transit-ticket-modal");
-  if (!modal) return;
+  if (!modal || !code) return;
 
   const codeEl = modal.querySelector("#display-transit-code");
   const titleEl = modal.querySelector("#ticket-modal-title");
+  const subtitleEl = modal.querySelector(".ticket-sub");
+  const stepsEl = modal.querySelector(".transit-steps-guide");
   const itemTitleEl = modal.querySelector("#ticket-item-title");
   const stationNameEl = modal.querySelector("#ticket-station-name");
   const copyBtn = modal.querySelector("#btn-copy-transit-code");
@@ -505,10 +514,16 @@ export function openTransitTicketModal(item, code, role = "RECEIVER") {
 
   if (codeEl) codeEl.textContent = code;
   if (titleEl) {
-    titleEl.textContent = role === "GIVER" 
-      ? "Đã cấp Mã luân chuyển cho người tặng!" 
+    titleEl.textContent = status === "PENDING"
+      ? "Đã gửi yêu cầu luân chuyển!"
+      : role === "GIVER"
+      ? "Đã cấp Mã luân chuyển cho người tặng!"
       : "Đăng ký nhận đồ thành công!";
   }
+  if (subtitleEl) subtitleEl.textContent = status === "PENDING"
+    ? "Mã đã được lưu. Chỉ dùng để nhận đồ sau khi người cho chấp nhận yêu cầu."
+    : "Không công khai SĐT cá nhân • Bàn giao và nhận đồ an toàn tại trường";
+  if (stepsEl) stepsEl.hidden = status === "PENDING";
   if (itemTitleEl) itemTitleEl.textContent = item.title;
   if (stationNameEl) {
     stationNameEl.textContent = item.transit_station || `Thư viện / Phòng Đoàn Đội - ${item.location?.school_name || 'Trường THCS Ái Quốc'}`;
